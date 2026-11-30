@@ -276,8 +276,11 @@ if __name__ == '__main__':
     train_terrains, end_event = make_terrain(n_random=6, seed=42)
     stress_terrains, _ = make_terrain(n_random=100, seed=898)
 
-    # Create 5 evolution rovers, to minimize
-    for seed_e in [32,101,200,345]: # Evolution Seeds 
+    # Create evolution rovers, to minimize
+    # Generate the seeds, instead of doing them manually
+
+    seeds = np.random.default_rng().choice(100_000, size=10,replace=False).tolist()
+    for seed_e in seeds: # Evolution Seeds 
         # time to apply all the values
         print(f"\n--- Running Evolution Seed {seed_e} ---")
         res = differential_evolution(
@@ -285,8 +288,8 @@ if __name__ == '__main__':
             bounds=BOUNDS,              # bounds of function
             integrality=INTEGRALITY,    # what values are continious/discrete
             args=(train_terrains, end_event), # arguments for function
-            popsize=10,                 # total population = popsize * len(BOUNDS)
-            maxiter=25,                 # maximum number of generations over which the entire population is evolved
+            popsize=15,                 # total population = popsize * len(BOUNDS)
+            maxiter=100,                 # maximum number of generations over which the entire population is evolved
             workers=-1,                 # CPU cores
             updating='deferred',        # needed for workers = -1
             polish = False,             # polish final choice
@@ -304,7 +307,7 @@ if __name__ == '__main__':
 
         # Save each pickle
         best_edl = build_edl(x_winner)
-        best_edl["team_name"] = "EvoRover"
+        best_edl["team_name"] = "Darwins Speedster"
         best_edl["team_number"] = 11
-        with open(f"candidate_seed_{seed_e}.pickle", "wb") as f:
+        with open(f"rovers/candidate_seed_{seed_e}.pickle", "wb") as f:
             pickle.dump(best_edl, f, protocol=pickle.HIGHEST_PROTOCOL)
