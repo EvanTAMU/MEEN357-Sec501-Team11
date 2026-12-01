@@ -188,7 +188,7 @@ def polish_candidate(x_best, terrains, end_event):
         u0,                                         # Array of scale values
         method="COBYLA",                            # COBYLA method
         bounds=[(0.0, 1.0)] * 5,                    # 0 to 1 bounds, 5 values
-        options={"maxiter": 80,                     # number of steps
+        options={"maxiter": 200,                    # number of steps
                  "rhobeg": 0.05},                   # step size of 5% in scale
     )
 
@@ -290,6 +290,7 @@ if __name__ == '__main__':
             args=(train_terrains, end_event), # arguments for function
             popsize=15,                 # total population = popsize * len(BOUNDS)
             maxiter=100,                 # maximum number of generations over which the entire population is evolved
+            tol=0.002,                  # tolerance to stop, makes it smaller for more change for smaller values (good for chassis_m and chute_d)
             workers=-1,                 # CPU cores
             updating='deferred',        # needed for workers = -1
             polish = False,             # polish final choice
