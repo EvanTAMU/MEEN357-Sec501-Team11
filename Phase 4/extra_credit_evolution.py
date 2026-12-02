@@ -279,7 +279,8 @@ if __name__ == '__main__':
     # Create evolution rovers, to minimize
     # Generate the seeds, instead of doing them manually
 
-    seeds = np.random.default_rng().choice(100_000, size=10,replace=False).tolist()
+    seeds = np.random.default_rng().choice(100_000, size=25,replace=False).tolist()
+
     for seed_e in seeds: # Evolution Seeds 
         # time to apply all the values
         print(f"\n--- Running Evolution Seed {seed_e} ---")
@@ -288,8 +289,8 @@ if __name__ == '__main__':
             bounds=BOUNDS,              # bounds of function
             integrality=INTEGRALITY,    # what values are continious/discrete
             args=(train_terrains, end_event), # arguments for function
-            popsize=15,                 # total population = popsize * len(BOUNDS)
-            maxiter=100,                 # maximum number of generations over which the entire population is evolved
+            popsize=25,                 # total population = popsize * len(BOUNDS)
+            maxiter=200,                 # maximum number of generations over which the entire population is evolved
             tol=0.002,                  # tolerance to stop, makes it smaller for more change for smaller values (good for chassis_m and chute_d)
             workers=-1,                 # CPU cores
             updating='deferred',        # needed for workers = -1
