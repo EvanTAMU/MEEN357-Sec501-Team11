@@ -2,6 +2,10 @@
 Evolutionary Optimizer using SciPy's mixed-integer differential_evolution package
 """
 
+# I spent a lot of time on this, shame what got me was the rover being TOO optimized!
+# It was so comfertable with a max of 24 degree hills, it couldn't handle the inital 30 degree hill
+# This has now been brute forced in, but still a shame we could have won!
+
 from scipy.optimize import differential_evolution, minimize # Bread and butter optimizer and minimizer for data
 import numpy as np
 import copy
@@ -51,6 +55,7 @@ HARD_CONSTRAINTS = [
 ]
 
  # define random terrain
+# Now just for Monte Carlo, had to brute force train rovers on initial hill replica
 def make_terrain(n_random = 5, seed=42):
     """Returns modified environments for training. 
     Random angle spikes at random locations along environment"""
@@ -70,6 +75,43 @@ def make_terrain(n_random = 5, seed=42):
     return exp_final, end_event # returns modified environment, random angle spikes at random locations
 
 
+# New terrain gen, force the big hill terrain onto the rovers
+# This is to make sure the values line up for the new rover submission
+def make_mixed_training_terrains(seed=42):
+    """Returns 5 terrains: 2 fast/moderate, 2 steep random, and the 1 boss hill"""
+    rng = np.random.default_rng(seed)
+    base_exp, end_event = experiment1()
+    n_pts = len(base_exp['alpha_dist'])
+
+    angeled_terrain = []
+
+    # Default baseline track (keeps drivetrain fast)
+    angeled_terrain.append(copy.deepcopy(base_exp))
+
+    # Mild/fast track (loc=3, scale=4)
+    exp_mild = copy.deepcopy(base_exp)
+    exp_mild['alpha_deg'] = np.clip(rng.normal(loc=3.0, scale=4.0, size=n_pts), -10.0, 15.0)
+    angeled_terrain.append(exp_mild)
+
+    # Two steep random climb tracks (loc=10, scale=8, clipped to [-10, 30])
+    for _ in range(2):
+        exp_steep = copy.deepcopy(base_exp)
+        exp_steep['alpha_deg'] = np.clip(rng.normal(loc=10.0, scale=8.0, size=n_pts), -10.0, 30.0)
+        angeled_terrain.append(exp_steep)
+
+    # The Boss hill (reconstructed 30-deg / 200m race-day climb)
+    exp_boss = copy.deepcopy(base_exp)
+    exp_boss['alpha_dist'] = np.array(
+        [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000], dtype=float
+    )
+    exp_boss['alpha_deg'] = np.array(
+        [14.0, 15.0, 17.0, 25.0, 30.0, 10.0, 0.0, -4.0, -2.0, 5.0, 5.0], dtype=float
+    )
+    angeled_terrain.append(exp_boss)
+
+    return angeled_terrain, end_event
+
+
 # Build edl dict with chosen bounds
 # x = [chute_d, wheel_r, chassis_m, d2, fuel_m, chassis_i, motor_i, batt_i, batt_n]
 def build_edl(x):
@@ -79,8 +121,8 @@ def build_edl(x):
     edl['rover']['wheel_assembly']['wheel']['radius'] = x[1]            # wheel_r
     edl['rover']['chassis']['mass'] = x[2]                              # chassis_m
     edl['rover']['wheel_assembly']['speed_reducer']['diam_gear'] = x[3] # d2
-    edl["rocket"]["initial_fuel_mass"] = x[4]                           # fuel_m (inital mass)
-    edl["rocket"]["fuel_mass"] = x[4]                                   # fuel_m
+    edl['rocket']['initial_fuel_mass'] = x[4]                           # fuel_m (inital mass)
+    edl['rocket']['fuel_mass'] = x[4]                                   # fuel_m
     edl = define_chassis(edl, CHASSIS[int(round(x[5]))])                # chassis_i
     edl = define_motor(edl, MOTORS[int(round(x[6]))])                   # motor_i
     edl = define_batt_pack(edl, BATTERIES[int(round(x[7]))], int(round(x[8]))) # batt_i, batt_n
@@ -140,9 +182,9 @@ def objective(x, terrain, end_event):
         # if the rover goes over max distance, it is TOO MUCH, can use less
         if tel['distance_traveled'] < end_event['max_distance'] - 1.0:
             # flat value times the distance over
-            penalty += 2e4 * (1.0 + (end_event["max_distance"] - tel["distance_traveled"]) / 1000.0)
+            penalty += 2e4 * (1.0 + (end_event['max_distance'] - tel['distance_traveled']) / 1000.0)
         if tel['energy_per_distance'] > max_e_per_m:
-            penalty += 1e4 * (1.0 + (tel["energy_per_distance"] - max_e_per_m) / max_e_per_m)
+            penalty += 1e4 * (1.0 + (tel['energy_per_distance'] - max_e_per_m) / max_e_per_m)
         # append completion time of rover
         times.append(tel['completion_time'])
 
@@ -186,10 +228,10 @@ def polish_candidate(x_best, terrains, end_event):
     res_polish = minimize(
         wrapped_obj,                                # Wrapped function
         u0,                                         # Array of scale values
-        method="COBYLA",                            # COBYLA method
+        method='COBYLA',                            # COBYLA method
         bounds=[(0.0, 1.0)] * 5,                    # 0 to 1 bounds, 5 values
-        options={"maxiter": 200,                    # number of steps
-                 "rhobeg": 0.05},                   # step size of 5% in scale
+        options={'maxiter': 200,                    # number of steps
+                 'rhobeg': 0.05},                   # step size of 5% in scale
     )
 
     # undo scaling on values
@@ -215,10 +257,10 @@ def stress_test_and_log(x, seed_e, stress_terrains, end_event, csv_path="rover_r
 
     # Collect all the infromation
     edl_time = float(t_edl_arr[-1])
-    td_speed = edl_post.get("rover_touchdown_speed", 999.0)
+    td_speed = edl_post.get('rover_touchdown_speed', 999.0)
 
-    batt_cap = edl_post["rover"]["power_subsys"]["battery"]["capacity"]
-    max_dist = end_event["max_distance"]
+    batt_cap = edl_post['rover']['power_subsys']['battery']['capacity']
+    max_dist = end_event['max_distance']
 
     rover_times = []
     stalls = 0
@@ -227,43 +269,45 @@ def stress_test_and_log(x, seed_e, stress_terrains, end_event, csv_path="rover_r
     # Load in all the different terrains
     for exp in stress_terrains:
         # Simulate the rover for every terrain
-        rov = simulate_rover(copy.deepcopy(edl_post["rover"]), planet, exp, end_event)
-        tel = rov["telemetry"]
+        rov = simulate_rover(copy.deepcopy(edl_post['rover']), planet, exp, end_event)
+        tel = rov['telemetry']
 
         # Battery data
-        batt_pct = (tel["energy_per_distance"] * max_dist) / batt_cap * 100.0
+        batt_pct = (tel['energy_per_distance'] * max_dist) / batt_cap * 100.0
         max_batt_pct = max(max_batt_pct, batt_pct)
         # Check if the rover stalls 
-        if tel["distance_traveled"] < max_dist - 1.0:
+        # Else add time to list
+        # Will be used to average times together
+        if tel['distance_traveled'] < max_dist - 1.0:
             stalls += 1
         else:
-            rover_times.append(tel["completion_time"])
+            rover_times.append(tel['completion_time'])
         
     n_tracks = len(stress_terrains)
     total_times = [edl_time + t for t in rover_times]
     # All the CSV rows
     row = {
-        "seed": seed_e,
-        "chassis": CHASSIS[int(round(x[5]))],
-        "motor": MOTORS[int(round(x[6]))],
-        "battery": BATTERIES[int(round(x[7]))],
-        "batt_modules": int(round(x[8])),
-        "chute_d": round(x[0], 4),
-        "wheel_r": round(x[1], 4),
-        "chassis_m": round(x[2], 2),
-        "d2": round(x[3], 5),
-        "fuel_m": round(x[4], 2),
-        "cost": round(cost, 2),
-        "td_speed": round(td_speed, 4),
-        "edl_time": round(edl_time, 2),
-        "mean_total_time": round(float(np.mean(total_times)), 2) if total_times else -1,
-        "p95_total_time": round(float(np.percentile(total_times, 95)), 2) if total_times else -1,
-        "stall_rate_pct": round(100.0 * stalls / n_tracks, 1),
-        "max_batt_pct": round(max_batt_pct, 2),
+        'seed': seed_e,                         # Seed
+        'chassis': CHASSIS[int(round(x[5]))],   # Chassis type
+        'motor': MOTORS[int(round(x[6]))],      # Motor type
+        'battery': BATTERIES[int(round(x[7]))], # Battery type
+        'batt_modules': int(round(x[8])),       # Number of battery modules
+        'chute_d': round(x[0], 4),              # Diameter of parachute
+        'wheel_r': round(x[1], 4),              # Wheel radius
+        'chassis_m': round(x[2], 2),            # Chassis mass
+        'd2': round(x[3], 5),                   # Diameter of second gear
+        'fuel_m': round(x[4], 2),               # Fuel mass
+        'cost': round(cost, 2),                 # Cost of rover
+        'td_speed': round(td_speed, 4),         # touchdown speed
+        'edl_time': round(edl_time, 2),         # EDL time
+        'mean_total_time': round(float(np.mean(total_times)), 2),    # Average of all total times
+        'p95_total_time': round(float(np.percentile(total_times, 95)), 2),   # 95th percentile times
+        'stall_rate_pct': round(100.0 * stalls / n_tracks, 1),                                      # Stall rate
+        'max_batt_pct': round(max_batt_pct, 2),                                                 # average battery ussage
     }
     # Create CSV
     file_exists = os.path.isfile(csv_path)
-    with open(csv_path, "a", newline="") as f:
+    with open(csv_path, 'a', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=row.keys())
         if not file_exists:
             writer.writeheader()
@@ -273,17 +317,17 @@ def stress_test_and_log(x, seed_e, stress_terrains, end_event, csv_path="rover_r
 # Run the functions!
 if __name__ == '__main__':
 
-    train_terrains, end_event = make_terrain(n_random=6, seed=42)
+    train_terrains, end_event = make_mixed_training_terrains(seed=42)
     stress_terrains, _ = make_terrain(n_random=100, seed=898)
 
     # Create evolution rovers, to minimize
     # Generate the seeds, instead of doing them manually
 
-    seeds = np.random.default_rng().choice(100_000, size=25,replace=False).tolist()
+    seeds = np.random.default_rng().choice(100_000, size=2,replace=False).tolist()
 
     for seed_e in seeds: # Evolution Seeds 
         # time to apply all the values
-        print(f"\n--- Running Evolution Seed {seed_e} ---")
+        print(f'\n--- Running Evolution Seed {seed_e} ---')
         res = differential_evolution(
             func= objective,            # main function
             bounds=BOUNDS,              # bounds of function
@@ -305,11 +349,11 @@ if __name__ == '__main__':
 
         # Stress test on 100 terrains and append to CSV
         metrics = stress_test_and_log(x_winner, seed_e, stress_terrains, end_event)
-        print(f"Seed {seed_e} Summary: {metrics}")
+        print(f'Seed {seed_e} Summary: {metrics}')
 
         # Save each pickle
         best_edl = build_edl(x_winner)
-        best_edl["team_name"] = "Darwins Speedster"
-        best_edl["team_number"] = 11
-        with open(f"rovers/candidate_seed_{seed_e}.pickle", "wb") as f:
+        best_edl['team_name'] = 'Darwins Speedster'
+        best_edl['team_number'] = 11
+        with open(f'rovers/candidate_seed_{seed_e}.pickle', 'wb') as f:
             pickle.dump(best_edl, f, protocol=pickle.HIGHEST_PROTOCOL)
